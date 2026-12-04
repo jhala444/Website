@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Size Lineup: How big is the Sun</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=JetBrains+Mono:wght@500;700&family=Inter:wght@400;600&display=block">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0b0b0d;--panel:#141417;--ink:#f2f0ea;--dim:#8d8c93;--line:#26262c;--accent:#ffd60a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;padding:20px max(16px,env(safe-area-inset-left,0px)) 28px max(16px,env(safe-area-inset-right,0px))}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+.wrap{max-width:1180px;margin:0 auto;display:grid;gap:14px}
+h1{font:400 clamp(24px,4vw,38px)/1 "Archivo Black",Impact,sans-serif;margin:0;text-transform:uppercase}
+h1 em{font-style:normal;color:var(--accent)}
+.meta,.note{color:var(--dim);font-size:13px;margin:0}
+.stage{position:relative;aspect-ratio:720/1280;width:min(100%,calc(74vh*720/1280));margin-inline:auto;background:#000;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.bar button,.bar label.btn{font:600 14px Inter,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
+.bar button[aria-pressed="true"]{background:var(--accent);color:#0b0b0d;border-color:var(--accent)}
+#play{min-width:82px;background:var(--ink);color:#0b0b0d}
+#scrub{flex:1 1 220px;min-width:0;accent-color:var(--accent)}
+#time{font:600 14px Inter,sans-serif;font-variant-numeric:tabular-nums;color:var(--dim);min-width:92px;text-align:right}
+#vofile{position:absolute;width:1px;height:1px;opacity:0}
+</style></head><body><div class="wrap">
+<h1>Size <em>Lineup</em></h1>
+<p class="meta">How big is the Sun · 30 s · 720×1280 · drawn in code, sound synthesized</p>
+<div class="stage"><canvas id="stage" width="720" height="1280" aria-label="How big is the Sun, Size Lineup animation"></canvas></div>
+<div class="bar"><button id="play" type="button">Play</button><input id="scrub" type="range" min="0" max="30" step="0.01" value="0" aria-label="Scrub timeline"><span id="time">0.00 / 30.00</span>
+<button id="sound" type="button" aria-pressed="true">Sound on</button><button id="loop" type="button" aria-pressed="true">Loop</button>
+<label class="btn" for="vofile">Load voiceover<input id="vofile" type="file" accept="audio/*"></label></div>
+<p class="note" id="vonote">Load a voiceover to play it in sync. The effects switch to a lighter mix under narration.</p></div>
+<script>
+// ---------- CM: core helpers ----------
+const CM=(()=>{const clamp=(v,a=0,b=1)=>v<a?a:v>b?b:v,lerp=(a,b,u)=>a+(b-a)*u,span=(t,a,b)=>clamp((t-a)/(b-a)),rotl=(x,k)=>(x<<k)|(x>>>(32-k));
+const hash=s=>{s=String(s);let h=0x9e3779b1;for(let i=0;i<s.length;i++){h=Math.imul(h^s.charCodeAt(i),0x85ebca6b);h^=h>>>13}return h>>>0};
+const rng=seed=>{const s=typeof seed==='number'?seed>>>0:hash(seed);let a=(s^0xa5a5a5a5)>>>0,b=(Math.imul(s,0x27d4eb2d)>>>0)||1,c=(0x165667b1^s)>>>0,d=(rotl(s,7)>>>0)||7;const r=()=>{const res=Math.imul(rotl(Math.imul(b,5),7),9)>>>0;const t=b<<9;c^=a;d^=b;b^=c;a^=d;c^=t;d=rotl(d,11);return res/4294967296};for(let i=0;i<8;i++)r();return r};
+const noise1=seed=>{const r=rng(seed),v=Float32Array.from({length:256},()=>r()*2-1);return x=>{const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return lerp(v[i&255],v[(i+1)&255],u)}};
+const ez={out3:u=>1-Math.pow(1-u,3),inout3:u=>u<.5?4*u*u*u:1-Math.pow(-2*u+2,3)/2,back:(u,s=1.7)=>u<=0?0:u>=1?1:1+(s+1)*Math.pow(u-1,3)+s*Math.pow(u-1,2)};
+return{clamp,lerp,span,hash,rng,noise1,ez}})();
+
+// ---------- SFX: synthesized sound kit (Web Audio, no files) ----------
+const SFX=(()=>{const SEMI={C:-9,D:-7,E:-5,F:-4,G:-2,A:0,B:2};
+const hz=n=>{if(typeof n==='number')return n;const m=/^([A-G])(#|b)?(-?\d)$/.exec(n);return 440*Math.pow(2,(SEMI[m[1]]+(m[2]==='#'?1:m[2]==='b'?-1:0)+(+m[3]-4)*12)/12)};
+function kit(ac,o={}){const VO=!!o.voiceover,T0=o.from||0,base=ac.currentTime+(o.lead||0),SR=ac.sampleRate,at=t=>(Math.round((base+(t-T0))*SR)+.3)/SR;
+const comp=ac.createDynamicsCompressor();comp.threshold.value=-14;comp.knee.value=6;comp.ratio.value=4;
+const master=ac.createGain();master.gain.value=o.master==null?.85:o.master;comp.connect(master);master.connect(o.dest||ac.destination);
+const mk=g=>{const n=ac.createGain();n.gain.value=g;n.connect(comp);return n};const bus={fx:mk(VO?.78:.95),music:mk(VO?.3:.62)};
+const nb=ac.createBuffer(1,2*SR,SR),nd=nb.getChannelData(0),nr=CM.rng('nz');for(let i=0;i<nd.length;i++)nd[i]=nr()*2-1;
+const ramp=(p,v,t)=>{if(!Array.isArray(v)){p.setValueAtTime(v,t);return}p.setValueAtTime(v[0][1],t+v[0][0]);for(let i=1;i<v.length;i++)p.exponentialRampToValueAtTime(Math.max(1e-3,v[i][1]),t+v[i][0])};
+const env=(g,t,pk,dur,a=.004,hold=0)=>{a=Math.min(a,dur*.9);hold=Math.max(0,Math.min(hold,dur-a));g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(pk,t+a);if(hold>0)g.gain.setValueAtTime(pk,t+a+hold);g.gain.exponentialRampToValueAtTime(1e-4,t+dur);g.gain.setValueAtTime(0,t+dur+.002)};
+const lv=(p,d)=>(p.gain==null?d:p.gain)*(VO&&p.soft?.55:1);
+const out=(g,p)=>{const pn=ac.createStereoPanner();pn.pan.value=CM.clamp(p.pan||0,-1,1);g.connect(pn);pn.connect(bus[p.bus||'fx'])};
+const flt=(p,t)=>{if(!p.filter)return null;const f=ac.createBiquadFilter();f.type=p.filter;f.Q.value=p.q==null?.9:p.q;ramp(f.frequency,p.ff||1200,t);return f};
+const early=(time,dur)=>{if(time>=T0)return time;if(time+dur<=T0||dur<1.2)return null;return T0};
+function voice(time,p){let dur=p.dur||.2;const s=early(time,dur);if(s==null)return;dur-=s-time;const t=at(s),osc=ac.createOscillator();osc.type=p.type||'sine';
+ramp(osc.frequency,Array.isArray(p.f)?p.f.map(([d,v])=>[d,hz(v)]):hz(p.f||440),t);const g=ac.createGain();env(g,t,lv(p,.3),dur,s>time?.05:p.a,p.hold);
+const f=flt(p,t);if(f){osc.connect(f);f.connect(g)}else osc.connect(g);out(g,p);osc.start(t);osc.stop(t+dur+.03)}
+function hiss(time,p){let dur=p.dur||.2;const s=early(time,dur);if(s==null)return;dur-=s-time;const t=at(s),src=ac.createBufferSource();src.buffer=nb;src.loop=true;
+const g=ac.createGain();env(g,t,lv(p,.3),dur,p.a,p.hold);const f=flt(p,t);if(f){src.connect(f);f.connect(g)}else src.connect(g);out(g,p);src.start(t,0);src.stop(t+dur+.03)}
+const S={
+tap:(t,o={})=>{voice(t,{f:[[0,190],[.06,85]],dur:.1,gain:.2,pan:o.pan,soft:1});hiss(t,{dur:.05,filter:'lowpass',ff:900,gain:.1,pan:o.pan,soft:1})},
+pluck:(t,f)=>{voice(t,{type:'triangle',f,dur:.55,a:.003,gain:.26,filter:'lowpass',ff:3200,soft:1});voice(t,{f:hz(f)*2,dur:.25,gain:.06,soft:1})},
+tick:(t,f=3800)=>hiss(t,{dur:.016,filter:'bandpass',ff:f,q:3,gain:.3,soft:1}),
+slam:t=>{voice(t,{f:[[0,150],[.12,52]],dur:.2,gain:.42});hiss(t,{dur:.07,filter:'lowpass',ff:2600,gain:.22})},
+swell:(t,d)=>{voice(t,{f:[[0,70],[d,38]],dur:d,gain:.4,a:d*.92,filter:'lowpass',ff:[[0,200],[d,900]]});hiss(t,{dur:d,filter:'lowpass',ff:[[0,200],[d,1200]],gain:.18,a:d*.92})},
+boom:t=>{voice(t,{f:[[0,90],[.08,52],[1.6,34]],dur:1.7,gain:.7,a:.006,hold:.12});hiss(t,{dur:.6,filter:'lowpass',ff:[[0,600],[.5,90]],gain:.35})},
+chord:(t,d=1.4)=>['D3','A3','E4','A4'].forEach((n,i)=>voice(t,{type:i%2?'triangle':'sine',f:n,dur:d,a:.02,gain:.14,pan:i%2?.3:-.3})),
+hat:(t,o={})=>hiss(t,{dur:.03,filter:'highpass',ff:7000,gain:.05,bus:'music',pan:o.pan,soft:1}),
+pad:(t0,t1)=>{const d=t1-t0;['A2','E3','B3'].forEach((n,i)=>voice(t0,{f:n,dur:d,a:1.2,hold:d-2.7,gain:.09,bus:'music',pan:(i-1)*.3}))}};
+return{master,voice,hiss,S}}
+async function render(score,dur,sr=48000,o={}){const oc=new OfflineAudioContext(2,Math.ceil(dur*sr),sr),k=kit(oc,o);score(k,o);const b=await oc.startRendering(),L=b.getChannelData(0),R=b.getChannelData(1),r=new Float32Array(L.length*2);for(let i=0;i<L.length;i++){r[2*i]=L[i];r[2*i+1]=R[i]}return r}
+return{kit,render,hz}})();
+
+// ---------- Story: TL, ITEMS, camera keys ----------
+const TL={D:30.2};
+const ITEMS=[['MOON',3475,0xb9bcc2],['MERCURY',4879,0x9a8f86],['MARS',6779,0xc8563a],['VENUS',12104,0xe3b86a],['EARTH',12742,0x3d7fd1],['NEPTUNE',49244,0x3f63d9],['URANUS',50724,0x7fd1d6],['SATURN',116460,0xd8b878],['JUPITER',139820,0xc9966b],['SUN',1391400,0xffb02e]];
+const D=ITEMS.map(a=>a[1]),NM=ITEMS.map(a=>a[0]),GAP=3000,FW=D.map((d,i)=>i==7?d*2.35:d),X=[];
+{let x=0;FW.forEach(w=>{X.push(x+w/2);x+=w+GAP})}
+const B=[ // start, end, camera [first item, last item, padding], tagged items, tag times (locked to the voiceover)
+{t:[0,5.5],cam:[0,0,1.8],tags:[0],at:[2.3]},{t:[5.5,7.3],cam:[0,2,1.25],tags:[1,2],at:[5.75,6.65]},{t:[7.3,9.6],cam:[0,3,1.25],tags:[3],at:[7.6]},{t:[9.6,13.2],cam:[0,4,1.2],tags:[4],at:[10.1]},
+{t:[13.2,15],cam:[0,6,1.2],tags:[5,6],at:[13.4,14.25]},{t:[15,17.4],cam:[4,8,1.15],tags:[7,8],at:[15.1,15.9]},{t:[17.4,21.9],cam:[0,8,1.05],tags:[8],at:[18.6]},{t:[21.9,30.2],cam:[0,9,1.1],tags:[9],at:[22.75],hold:1}];
+const CAMK=B.map(b=>{const[i0,i1,k]=b.cam,L=X[i0]-FW[i0]/2,Rr=X[i1]+FW[i1]/2;return{t:b.t[0],cx:(L+Rr)/2,w:(Rr-L)*k}});
+const TG=[],seen={};B.forEach((b,i)=>b.tags.forEach((o,j)=>{TG.push({i:o,t0:b.at[j],t1:b.hold?1e9:b.t[1]-.3,first:!seen[o]});seen[o]=1}));
+const H1=['HOW BIG','IS THE SUN?'],H2=['109 EARTHS','FIT ACROSS IT'],T_SWAP=26.1,T_DOTS=[27,29.2];
+
+// ---------- 3D scene ----------
+const RS=Math.max(1,+new URLSearchParams(location.search).get('scale')||1);// render scale: ?scale=3 gives 2160x3840
+const R=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true,logarithmicDepthBuffer:true});R.setPixelRatio(1);R.setSize(720*RS,1280*RS);
+const S=new THREE.Scene();S.background=new THREE.Color(0xe8eef4);S.fog=new THREE.Fog(0xe8eef4,1,2);
+const cam=new THREE.PerspectiveCamera(32,720/1280,1,1e9);
+S.add(new THREE.HemisphereLight(0xffffff,0xb9c8d8,.85));const SL=new THREE.DirectionalLight(0xffffff,.95);SL.position.set(-2,3,2.5);S.add(SL);
+const fl=new THREE.Mesh(new THREE.PlaneGeometry(4e9,4e9),new THREE.MeshBasicMaterial({color:0xe8eef4}));fl.rotation.x=-Math.PI/2;S.add(fl);
+const shd=[];
+D.forEach((d,i)=>{const r=d/2,m=new THREE.Mesh(new THREE.SphereGeometry(r,64,32),new THREE.MeshStandardMaterial({color:ITEMS[i][2],roughness:.85,emissive:i==9?0xff8a00:0,emissiveIntensity:.55}));m.position.set(X[i],r,0);S.add(m);
+const s=new THREE.Mesh(new THREE.CircleGeometry(1,48),new THREE.MeshBasicMaterial({color:0x14263d,transparent:true,opacity:.17,depthWrite:false}));s.rotation.x=-Math.PI/2;s.scale.set(r*1.25,r*.8,1);s.position.set(X[i]+r*.25,0,-r*.1);S.add(s);shd.push(s);
+if(i==7){const rg=new THREE.Mesh(new THREE.RingGeometry(r*1.24,r*2.35,96),new THREE.MeshStandardMaterial({color:0xcdb98a,side:THREE.DoubleSide,transparent:true,opacity:.85,roughness:1}));rg.position.set(X[i],r,0);rg.rotation.x=-Math.PI/2+.38;S.add(rg)}});
+const GR={};
+function gridFor(w,cx){const e=Math.floor(Math.log10(w/14)),cell=Math.pow(10,e);let g=GR[e];if(!g){g=GR[e]=new THREE.GridHelper(cell*500,500,0xb8c7d8,0xc9d5e2);S.add(g)}for(const k in GR)GR[k].visible=(k==e);g.position.set(Math.round(cx/cell)*cell,w*.0015,0)}
+const V=new THREE.Vector3(),proj3=(x,y,z=0)=>{V.set(x,y,z).project(cam);return[(V.x+1)/2*720,(1-V.y)/2*1280]};
+function camAt(t){let i=0;while(i+1<CAMK.length&&CAMK[i+1].t<=t)i++;const a=CAMK[Math.max(0,i-1)],b=CAMK[i],u=i?CM.ez.inout3(CM.span(t,b.t,b.t+(i==7?1.8:1.1))):1;
+let w=Math.exp(CM.lerp(Math.log(a.w),Math.log(b.w),u));if(!i)w*=1+.14*(1-CM.span(t,0,5.5));return{cx:CM.lerp(a.cx,b.cx,u),w}}
+function setCam(t){const{cx,w}=camAt(t),dist=w*3.1;cam.position.set(cx,w*.55,dist);cam.lookAt(cx,w*.62,0);cam.near=dist/20;cam.far=dist*60;cam.updateProjectionMatrix();cam.updateMatrixWorld();
+S.fog.near=dist*1.5;S.fog.far=dist*7;gridFor(w,cx);shd.forEach(s=>s.position.y=w*.0008)}
+
+// ---------- 2D overlay: tags, headline, finishing ----------
+const G=document.createElement('canvas');G.width=180;G.height=320;
+{const g=G.getContext('2d'),im=g.createImageData(180,320),r=CM.rng('grain');for(let i=0;i<im.data.length;i+=4){im.data[i]=im.data[i+1]=im.data[i+2]=r()*255|0;im.data[i+3]=255}g.putImageData(im,0,0)}
+function chip(g,x,y,txt,name,s){g.font='700 30px "JetBrains Mono",monospace';const w=g.measureText(txt).width+32,h=52;if(x+12+w>708)x-=w+24;else x+=12;y=Math.max(360,Math.min(1150,y));
+g.save();g.translate(x,y);g.scale(s,s);g.translate(-x,-y);g.fillStyle='#14263d';g.beginPath();g.roundRect(x,y-h/2,w,h,10);g.fill();g.fillStyle='#fff';g.textBaseline='middle';g.fillText(txt,x+16,y+2);
+g.fillStyle='#14263d';g.font='700 22px "JetBrains Mono",monospace';g.fillText(name,x+2,y-h/2-16);g.restore()}
+function tag(g,t,e){const a=CM.span(t,e.t0,e.t0+.35),fo=1-CM.span(t,e.t1,e.t1+.3);if(a<=0||fo<=0)return;
+const i=e.i,xl=X[i]+(i==7?D[i]/2:FW[i]/2)+D[i]*.08,p0=proj3(xl,0),pt=proj3(xl,D[i]),y1=CM.lerp(p0[1],pt[1],CM.ez.out3(a));
+g.save();g.globalAlpha=fo;g.strokeStyle='#14263d';g.lineWidth=2;g.beginPath();g.moveTo(p0[0],p0[1]);g.lineTo(p0[0],y1);g.moveTo(p0[0]-9,p0[1]);g.lineTo(p0[0]+9,p0[1]);g.moveTo(p0[0]-9,y1);g.lineTo(p0[0]+9,y1);g.stroke();
+const s=CM.ez.back(CM.span(t,e.t0+.3,e.t0+.6));if(s>0)chip(g,p0[0],(p0[1]+pt[1])/2,D[i].toLocaleString('en-US')+' km',NM[i],s);g.restore()}
+const cvs=document.getElementById('stage');cvs.width=720*RS;cvs.height=1280*RS;const ctx=cvs.getContext('2d');
+function frame(t){t=CM.clamp(t,0,TL.D);setCam(t);R.render(S,cam);const g=ctx;g.setTransform(RS,0,0,RS,0,0);g.clearRect(0,0,720,1280);g.drawImage(R.domElement,0,0,720,1280);
+TG.forEach(e=>tag(g,t,e));
+if(t>=T_DOTS[0]){const n=Math.floor(109*CM.ez.inout3(CM.span(t,T_DOTS[0],T_DOTS[1]))),r9=D[9]/2;
+for(let k=0;k<n;k++){const xc=X[9]-r9+(k+.5)*D[4],a=proj3(xc-D[4]/2,r9),e=proj3(xc+D[4]/2,r9),m=proj3(xc,r9);g.fillStyle='#3d7fd1';g.strokeStyle='rgba(20,38,61,.55)';g.lineWidth=1;g.beginPath();g.arc(m[0],m[1],Math.abs(e[0]-a[0])/2,0,7);g.fill();g.stroke()}}
+const late=t>=T_SWAP,h=late?H2:H1,u=late?CM.ez.back(CM.span(t,T_SWAP,T_SWAP+.4)):CM.ez.out3(CM.span(t,.1,.6));
+g.save();g.globalAlpha=CM.clamp(u*2);g.translate(0,(1-u)*-50);g.textBaseline='alphabetic';g.font='400 66px "Archivo Black",Impact,sans-serif';g.fillStyle='#14263d';g.fillText(h[0],40,128);g.fillStyle='#2f6bd8';g.fillText(h[1],40,200);g.restore();
+const v=g.createRadialGradient(360,640,300,360,640,860);v.addColorStop(0,'rgba(20,38,61,0)');v.addColorStop(1,'rgba(20,38,61,.14)');g.fillStyle=v;g.fillRect(0,0,720,1280);
+const fr=Math.floor(t*12);g.save();g.globalCompositeOperation='soft-light';g.globalAlpha=.3;g.imageSmoothingEnabled=false;g.drawImage(G,-(fr%5)*4,-(fr*3%5)*4,740,1300);g.restore()}
+
+// ---------- Sound score (reads the same TL / B / TG times as the picture) ----------
+window.scoreSound=(k,o={})=>{const S=k.S,NOTES=['C5','D5','E5','G5','A5','C6','D6','E6','G6'];let n=0;
+S.pad(0,21.2);S.pad(24.5,TL.D);for(let t=.5;t<21;t+=.5)S.hat(t,{pan:(t*2%2)?.4:-.4});for(let t=24.5;t<TL.D;t+=.5)S.hat(t,{pan:(t*2%2)?.4:-.4});
+for(let i=1;i<=6;i++)for(let j=0;j<4;j++)S.tap(B[i].t[0]+j*.25,{pan:j%2?.25:-.25});
+TG.forEach(e=>{S.tick(e.t0);if(e.i==9)return;if(e.first)S.pluck(e.t0+.3,NOTES[n++])});
+S.swell(21.6,1.5);S.boom(23.05);S.slam(T_SWAP);
+for(let j=0;j<26;j++)S.tick(T_DOTS[0]+j*.075,2800+j*90);S.chord(T_DOTS[1],1.4)};
+window.SFX=SFX;window.DURATION=TL.D;
+
+// ---------- Player ----------
+const $=id=>document.getElementById(id),playB=$('play'),scrub=$('scrub'),timeE=$('time');
+let t=0,playing=false,t0=0,snd=true,loop=true,vo=null,ac=null,kit=null;
+function ui(){scrub.value=t;timeE.textContent=t.toFixed(2)+' / '+TL.D.toFixed(2)}
+window.seek=x=>{t=CM.clamp(x,0,TL.D);frame(t);ui()};
+function stopAudio(){if(ac){ac.close();ac=null;kit=null}if(vo)vo.pause()}
+function startAudio(){stopAudio();if(vo){vo.currentTime=t;vo.muted=!snd;vo.play().catch(()=>{})}
+const AC=window.AudioContext||window.webkitAudioContext;ac=new AC();kit=SFX.kit(ac,{from:t,lead:.08,voiceover:!!vo});kit.master.gain.value=snd?.85:0;window.scoreSound(kit,{voiceover:!!vo})}
+function play(){playing=true;playB.textContent='Pause';t0=performance.now()-t*1000;startAudio();requestAnimationFrame(tick)}
+function pause(){playing=false;playB.textContent='Play';stopAudio()}
+function tick(now){if(!playing)return;t=(now-t0)/1000;if(t>=TL.D){if(loop){t=0;t0=now;startAudio()}else{t=TL.D;pause()}}frame(t);ui();if(playing)requestAnimationFrame(tick)}
+playB.onclick=()=>playing?pause():play();
+scrub.oninput=()=>{window.seek(+scrub.value);if(playing){t0=performance.now()-t*1000;startAudio()}};
+$('sound').onclick=e=>{snd=!snd;e.currentTarget.setAttribute('aria-pressed',snd);e.currentTarget.textContent=snd?'Sound on':'Sound off';if(kit)kit.master.gain.value=snd?.85:0;if(vo)vo.muted=!snd};
+$('loop').onclick=e=>{loop=!loop;e.currentTarget.setAttribute('aria-pressed',loop)};
+$('vofile').onchange=e=>{const f=e.target.files[0];if(!f)return;if(vo)vo.pause();vo=new Audio(URL.createObjectURL(f));$('vonote').textContent='Voiceover loaded: '+f.name+'. Effects now use the lighter mix under narration.';if(playing)startAudio()};
+scrub.max=TL.D;const go=()=>window.seek(0);
+Promise.all([document.fonts.load('66px "Archivo Black"'),document.fonts.load('700 30px "JetBrains Mono"'),document.fonts.load('500 22px "JetBrains Mono"')]).then(go,go);
+</script></body></html>
